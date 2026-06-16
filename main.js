@@ -1,6 +1,9 @@
 const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
+const ffmpeg = require('fluent-ffmpeg');
+const url = require('url');
 
 // Enable auto-reload in development
 try {
@@ -11,8 +14,52 @@ try {
   // Ignore if not installed
 }
 
+let win;
+let streamServerPort = 0;
+
+// Create streaming server for non-natively supported formats like MKV
+const startStreamingServer = () => {
+    const server = http.createServer((req, res) => {
+        const query = url.parse(req.url, true).query;
+        const filePath = query.path;
+
+        if (!filePath || !fs.existsSync(filePath)) {
+            res.writeHead(404);
+            return res.end('File not found');
+        }
+
+        res.writeHead(200, {
+            'Content-Type': 'video/mp4',
+            'Connection': 'keep-alive',
+            'Accept-Ranges': 'bytes'
+        });
+
+        // Use FFmpeg to remux into fragmented MP4
+        // We try to copy codecs first for efficiency, but we can also transcode if needed
+        ffmpeg(filePath)
+            .format('mp4')
+            .outputOptions([
+                '-movflags frag_keyframe+empty_moov+default_base_moof', // Required for streaming
+                '-preset ultrafast',
+                '-tune zerolatency'
+            ])
+            .on('error', (err) => {
+                console.error('Streaming error:', err.message);
+                if (!res.writableEnded) {
+                    res.end();
+                }
+            })
+            .pipe(res, { end: true });
+    });
+
+    server.listen(0, '127.0.0.1', () => {
+        streamServerPort = server.address().port;
+        console.log(`Streaming server listening on http://127.0.0.1:${streamServerPort}`);
+    });
+};
+
 function createWindow() {
-    const win = new BrowserWindow({
+    win = new BrowserWindow({
         width: 1200,
         height: 800,
         webPreferences: {
@@ -24,7 +71,10 @@ function createWindow() {
     win.loadFile('index.html');
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+    startStreamingServer();
+    createWindow();
+});
 
 app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') {
@@ -36,6 +86,11 @@ app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
         createWindow();
     }
+});
+
+// IPC Handler to get streaming port
+ipcMain.handle('get-stream-port', () => {
+    return streamServerPort;
 });
 
 // Handle folder selection
@@ -52,7 +107,7 @@ ipcMain.handle('list-videos', async (event, folderPath) => {
         const files = fs.readdirSync(folderPath);
         return files.filter(file => {
             const ext = path.extname(file).toLowerCase();
-            return ['.mp4', '.avi', '.mkv', '.mov'].includes(ext);
+            return ['.mp4', '.avi', '.mkv', '.mov', '.mp3', '.wav', '.m4a', '.ogg'].includes(ext);
         });
     } catch (error) {
         console.error('Error listing videos:', error);

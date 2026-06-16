@@ -11,6 +11,11 @@ function naturalSort(a, b) {
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
+let streamPort = null;
+(async () => {
+    streamPort = await ipcRenderer.invoke('get-stream-port');
+})();
+
 // DOM Elements
 const selectFolderBtn = document.getElementById('selectFolder');
 const videoListElement = document.getElementById('videoList');
@@ -218,9 +223,25 @@ function updateVideoCount() {
 function playVideo(video) {
     currentVideo = video;
     const videoPath = path.join(currentFolder, video);
-    videoPlayer.src = videoPath;
+    const ext = path.extname(video).toLowerCase();
+    
+    if (['.mkv', '.avi'].includes(ext) && streamPort) {
+        videoPlayer.src = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(videoPath)}`;
+    } else {
+        videoPlayer.src = videoPath;
+    }
+    
     videoPlayer.play();
     playPauseBtn.innerHTML = '<i class="fas fa-pause"></i>';
+    
+    // Handle audio mode UI
+    const videoContainer = document.querySelector('.video-container');
+    const isAudio = ['.mp3', '.wav', '.m4a', '.ogg'].includes(ext);
+    if (isAudio) {
+        videoContainer.classList.add('audio-mode');
+    } else {
+        videoContainer.classList.remove('audio-mode');
+    }
     
     // Update active state in video list
     const videoItems = videoListElement.getElementsByClassName('video-item');
@@ -238,7 +259,14 @@ async function loadVideoDuration(video) {
     return new Promise((resolve) => {
         const tempVideo = document.createElement('video');
         tempVideo.preload = 'metadata';
-        tempVideo.src = path.join(currentFolder, video);
+        const videoPath = path.join(currentFolder, video);
+        const ext = path.extname(video).toLowerCase();
+        
+        if (['.mkv', '.avi'].includes(ext) && streamPort) {
+            tempVideo.src = `http://127.0.0.1:${streamPort}/stream?path=${encodeURIComponent(videoPath)}`;
+        } else {
+            tempVideo.src = videoPath;
+        }
         
         tempVideo.onloadedmetadata = () => {
             videoDurations.set(video, tempVideo.duration);
@@ -271,7 +299,10 @@ function updateVideoList() {
 
         const videoInfo = document.createElement('div');
         videoInfo.className = 'video-info';
-        videoInfo.innerHTML = `<i class="fas fa-video"></i>${video}`;
+        const ext = path.extname(video).toLowerCase();
+        const isAudio = ['.mp3', '.wav', '.m4a', '.ogg'].includes(ext);
+        const iconClass = isAudio ? 'fa-music' : 'fa-video';
+        videoInfo.innerHTML = `<i class="fas ${iconClass}"></i>${video}`;
         
         const duration = document.createElement('span');
         duration.className = 'duration';

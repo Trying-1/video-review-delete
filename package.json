@@ -1,6 +1,6 @@
 {
   "name": "videoplayer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "main.js",
   "scripts": {
     "start": "npx electron .",
@@ -11,7 +11,12 @@
     "dist": "electron-builder --publish=never",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": ["video", "player", "electron", "desktop"],
+  "keywords": [
+    "video",
+    "player",
+    "electron",
+    "desktop"
+  ],
   "author": "",
   "license": "ISC",
   "description": "A video player application built with Electron",
@@ -52,5 +57,8 @@
     "compression": "store",
     "removePackageScripts": false,
     "removePackageKeywords": false
+  },
+  "dependencies": {
+    "fluent-ffmpeg": "^2.1.3"
   }
 }
